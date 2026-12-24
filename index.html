@@ -1,0 +1,1145 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fogwalk — просмотр сохранения</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 14h13a3.5 3.5 0 0 0 .6-6.95A5.5 5.5 0 0 0 7 7.3 3.8 3.8 0 0 0 4 14Z' fill='%23EDCF8F' stroke='%231E6B50' stroke-width='1.6'/%3E%3C/svg%3E"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css"
+    />
+    <style>
+      :root {
+        --bg: #efe3c8;
+        --surface: #fbf4e2;
+        --surface2: #e6d3aa;
+        --line: #c9ae7c;
+        --ink: #2b1d10;
+        --muted: #6e5a42;
+        --faint: #a48f6d;
+        --accent: #1e6b50;
+        --accent-edge: #164d39;
+        --on-accent: #fbf4e2;
+        --gold: #ae7a1c;
+        --gold-soft: #edcf8f;
+        --gilt: #c9a24e;
+        --sky: #2f6596;
+        --violet: #6e3f9e;
+        --flame: #b4441e;
+        --danger: #a8322a;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        font:
+          14px/1.5 Georgia,
+          "Times New Roman",
+          serif;
+        color: var(--ink);
+        background: var(--bg);
+      }
+      #map {
+        flex: 1;
+        min-width: 0;
+        position: relative;
+      }
+      /* Старинную сепию — на тайлы OSM, чтобы карта звучала в тон игре. */
+      #map .leaflet-tile-pane {
+        filter: sepia(0.45) saturate(0.72) contrast(0.94) brightness(1.02);
+      }
+      #overlay {
+        position: absolute;
+        pointer-events: none;
+      }
+
+      #panel {
+        width: 400px;
+        flex: none;
+        background: var(--surface);
+        border-left: 1px solid var(--line);
+        box-shadow: -6px 0 18px rgba(43, 29, 16, 0.14);
+        overflow-y: auto;
+        padding: 14px 16px 48px;
+      }
+      #panel::-webkit-scrollbar {
+        width: 10px;
+      }
+      #panel::-webkit-scrollbar-thumb {
+        background: var(--line);
+        border-radius: 6px;
+        border: 2px solid var(--surface);
+      }
+
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 4px 2px 14px;
+      }
+      .head h1 {
+        margin: 0;
+        font-size: 21px;
+        font-weight: 600;
+        font-variant: small-caps;
+        letter-spacing: 0.1em;
+      }
+      .head p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12.5px;
+        font-style: italic;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin: 0 0 12px;
+        box-shadow: 0 1px 3px rgba(43, 29, 16, 0.09);
+      }
+      .card h2 {
+        margin: 0 0 8px;
+        font-size: 13px;
+        font-weight: 600;
+        font-variant: small-caps;
+        letter-spacing: 0.14em;
+        color: var(--gold);
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 5px;
+      }
+      .kv {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 2.5px 0;
+      }
+      .kv span {
+        color: var(--muted);
+        flex: none;
+      }
+      .kv b {
+        font-weight: 600;
+        text-align: right;
+      }
+      .kv.sub {
+        padding: 1px 0 1px 12px;
+      }
+      .kv.sub span,
+      .kv.sub b {
+        font-size: 12.5px;
+      }
+      .kv.sub b {
+        font-weight: 400;
+        font-style: italic;
+        color: var(--muted);
+      }
+      .kv.sub2 {
+        padding: 1px 0 1px 24px;
+      }
+      .kv.sub2 span,
+      .kv.sub2 b {
+        font-size: 12px;
+      }
+      .kv.sub2 b {
+        font-weight: 400;
+        font-style: italic;
+        color: var(--faint);
+      }
+
+      .toggle {
+        display: flex;
+        gap: 6px;
+        align-items: baseline;
+        margin-top: 9px;
+        border-top: 1px dashed var(--line);
+        padding-top: 9px;
+        cursor: pointer;
+        font-size: 13.5px;
+      }
+      .toggle input {
+        accent-color: var(--accent);
+        margin: 0;
+      }
+      .toggle .mini {
+        color: var(--faint);
+        font-size: 11px;
+      }
+
+      .btn {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        text-align: center;
+        background: var(--accent);
+        color: var(--on-accent);
+        border: 1px solid var(--accent-edge);
+        border-radius: 8px;
+        padding: 9px 12px;
+        font:
+          600 15px Georgia,
+          serif;
+        cursor: pointer;
+      }
+      .btn:hover {
+        filter: brightness(1.08);
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 12.5px;
+        margin: 8px 0 0;
+      }
+      .hint a {
+        color: var(--gold);
+      }
+      code {
+        font:
+          12px/1.3 "Menlo",
+          "Consolas",
+          monospace;
+        background: var(--surface2);
+        border-radius: 4px;
+        padding: 0 3px;
+      }
+
+      .layers {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5px 12px;
+        font-size: 13.5px;
+      }
+      .layers label {
+        display: flex;
+        gap: 6px;
+        align-items: baseline;
+        cursor: pointer;
+      }
+      .layers input {
+        accent-color: var(--accent);
+        margin: 0;
+      }
+      .layers .mini {
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 14px;
+        margin-top: 9px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      /* flex в .legend перекрывает hidden — вернём ему силу. */
+      .legend[hidden] {
+        display: none;
+      }
+      .sw {
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+        display: inline-block;
+        border: 1px solid rgba(43, 29, 16, 0.35);
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px 7px;
+        margin: 7px 0 3px;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--surface2);
+        border-radius: 999px;
+        padding: 2px 9px;
+        font-size: 12.5px;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        display: inline-block;
+        border: 1px solid rgba(43, 29, 16, 0.3);
+      }
+
+      .error {
+        border-color: var(--danger);
+      }
+      .error h2 {
+        color: var(--danger);
+        border-bottom-color: rgba(168, 50, 42, 0.4);
+      }
+
+      #drop {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(239, 227, 200, 0.85);
+        border: 3px dashed var(--gold);
+        font-size: 20px;
+        font-variant: small-caps;
+        letter-spacing: 0.1em;
+      }
+      body.drag #drop {
+        display: flex;
+      }
+
+      @media (max-width: 720px) {
+        body {
+          flex-direction: column;
+        }
+        #map {
+          min-height: 52vh;
+        }
+        #panel {
+          width: auto;
+          max-height: 46vh;
+          border-left: 0;
+          border-top: 1px solid var(--line);
+          box-shadow: 0 -6px 18px rgba(43, 29, 16, 0.14);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"><canvas id="overlay"></canvas></div>
+
+    <aside id="panel">
+      <header class="head">
+        <svg
+          width="36"
+          height="36"
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M4 14h13a3.5 3.5 0 0 0 .6-6.95A5.5 5.5 0 0 0 7 7.3 3.8 3.8 0 0 0 4 14Z"
+            fill="#EDCF8F"
+            stroke="#1E6B50"
+            stroke-width="1.6"
+          />
+          <path
+            d="M6 18h7"
+            stroke="#AE7A1C"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+          <path
+            d="M10 21h5"
+            stroke="#C9A24E"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </svg>
+        <div>
+          <h1>Fogwalk</h1>
+          <p>просмотр сохранения</p>
+        </div>
+      </header>
+
+      <section class="card">
+        <label class="btn" for="file" id="btn-label"
+          >Загрузить сохранение…</label
+        >
+        <input
+          type="file"
+          id="file"
+          accept=".json,application/json,text/plain,application/octet-stream"
+          hidden
+        />
+        <p class="hint">
+          Файл вида <code>fogwalk-2026-12-24.json</code> из настроек игры
+          («Сохранить»). Файл можно и перетащить на страницу.
+        </p>
+      </section>
+
+      <section class="card error" id="tiles-warning" hidden>
+        <h2>Тайлы OSM не загружаются</h2>
+        <p class="hint">
+          Сервер тайлов OpenStreetMap отклоняет запросы без заголовка Referer
+          (wiki.openstreetmap.org/wiki/Blocked_tiles) — так бывает, когда
+          страница открыта как локальный файл. Откройте её через http-сервер,
+          например <code>python3 -m http.server</code> в папке страницы. Данные
+          сохранения отображаются и без тайлов.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>Слои</h2>
+        <div class="layers">
+          <label><input type="checkbox" id="ly-grid" checked /> сетка</label>
+          <label
+            ><input type="radio" name="fill" value="cells" />
+            расчищенное</label
+          >
+          <label><input type="radio" name="fill" value="fog" /> туман</label>
+          <label
+            ><input type="radio" name="fill" value="sectors" checked />
+            заполненность земель</label
+          >
+        </div>
+        <div class="legend" id="fill-legend">
+          <span
+            ><i class="sw" style="background: rgba(158, 58, 85, 0.55)"></i>до
+            25%</span
+          >
+          <span
+            ><i class="sw" style="background: rgba(174, 122, 28, 0.55)"></i>до
+            40%</span
+          >
+          <span
+            ><i class="sw" style="background: rgba(85, 129, 60, 0.55)"></i>до
+            99%</span
+          >
+          <span
+            ><i class="sw" style="background: rgba(47, 101, 150, 0.55)"></i>от
+            99%</span
+          >
+        </div>
+      </section>
+
+      <div id="error" class="card error" hidden></div>
+      <div id="stats" hidden></div>
+    </aside>
+
+    <div id="drop">Отпустите файл сохранения</div>
+
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+    <script>
+      ;(() => {
+        "use strict"
+        const $ = (s) => document.querySelector(s)
+
+        /* ---- Сетка fogwalk: базовые ячейки — тайлы Web Mercator зума 20, ключ = x·2^32 + y. ---- */
+        const N = 1 << 20
+        const TILE = 256
+        const EQUATOR_M = 40075016.686
+        const EARTH_KM2 = 510072000
+        const cellX = (k) => Math.floor(k / 4294967296)
+        const cellY = (k) => k - cellX(k) * 4294967296
+        const mx = (lon) => (lon + 180) / 360
+        const my = (lat) => {
+          const s = Math.sin(
+            (Math.min(85.05, Math.max(-85.05, lat)) * Math.PI) / 180,
+          )
+          return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)
+        }
+        const latOf = (m) =>
+          (Math.atan(Math.sinh(Math.PI * (1 - 2 * m))) * 180) / Math.PI
+        const lonOf = (m) => m * 360 - 180
+
+        const RARITY_COLORS = ["#8a7350", "#2F6596", "#6E3F9E", "#B4441E"]
+        const RARITY_NAMES = ["обычных", "редких", "эпических", "легендарных"]
+        const starOf = (c) =>
+          c >= 32 ? 5 : c >= 16 ? 4 : c >= 8 ? 3 : c >= 4 ? 2 : c >= 2 ? 1 : 0
+        /* Источники наград в журнале — по префиксам ref; порядок задаёт порядок строк. */
+        const CAT_LABELS = [
+          ["lv", "награды за уровни"],
+          ["q", "ежедневные и недельные задания"],
+          ["mp", "подъёмы монументов, паломничества"],
+          ["sec", "вехи земель"],
+          ["st", "полные сеты реликвий и их звёзды"],
+          ["r", "прочее"],
+        ]
+        const catOf = (ref) =>
+          ref.startsWith("lvl:")
+            ? "lv"
+            : ref.startsWith("q:") || ref.startsWith("w:")
+              ? "q"
+              : ref.startsWith("monxp:") || ref.startsWith("pilgrim:")
+                ? "mp"
+                : ref.startsWith("sec:")
+                  ? "sec"
+                  : ref.startsWith("set:") || ref.startsWith("star:")
+                    ? "st"
+                    : "r"
+
+        /* ---- Карта. ---- */
+        const map = L.map("map", {
+          zoomAnimation: false,
+          worldCopyJump: true,
+          minZoom: 4,
+          maxZoom: 19,
+        }).setView([50.087, 14.421], 13)
+        const tiles = L.tileLayer(
+          "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          {
+            maxZoom: 19,
+            attribution:
+              '&copy; <a href="https://www.openstreetmap.org/copyright">Участники OpenStreetMap</a>',
+          },
+        ).addTo(map)
+        // OSM блокирует тайлы без Referer (страница, открытая как файл) — предупредим об этом.
+        let tileErrors = 0
+        tiles.on("tileerror", () => {
+          if (++tileErrors === 6) $("#tiles-warning").hidden = false
+        })
+        if (location.protocol === "file:") $("#tiles-warning").hidden = false
+
+        /* ---- Холст поверх тайлов: сетка, расчищенные ячейки, заполненность земель, сундуки. ---- */
+        const canvas = $("#overlay")
+        const ctx = canvas.getContext("2d")
+        // Холст живёт в overlayPane: при перетаскивании он движется вместе с тайлами
+        // (панель карты трансформируется), а перерисовка привязывается к текущему её положению.
+        map.getPane("overlayPane").appendChild(canvas)
+        const layers = {
+          grid: true,
+          fog: false,
+          cells: false,
+          sectors: true,
+          finds: false,
+        }
+        let data = null // разобранный бэкап
+        let xs = null,
+          ys = null // координаты базовых ячеек (тайлы зума 20)
+        const agg = new Map() // уровень → Set агрегированных тайлов
+        const sectorFill = new Map() // земля (тайл зума 14) → расчищено её ячеек из 4096
+        let raf = 0
+        const schedule = () => {
+          if (!raf)
+            raf = requestAnimationFrame(() => {
+              raf = 0
+              draw()
+            })
+        }
+        map.on("move moveend zoom zoomend viewreset resize", schedule)
+        window.addEventListener("resize", schedule)
+
+        function aggregate(level) {
+          let s = agg.get(level)
+          if (!s) {
+            const d = 20 - level,
+              M = 1 << level
+            s = new Set()
+            for (let i = 0; i < xs.length; i++)
+              s.add((xs[i] >>> d) * M + (ys[i] >>> d))
+            agg.set(level, s)
+          }
+          return s
+        }
+
+        function draw() {
+          const size = map.getSize()
+          if (size.x <= 0 || size.y <= 0) return
+          const dpr = Math.max(1, window.devicePixelRatio || 1)
+          const w = Math.round(size.x * dpr),
+            h = Math.round(size.y * dpr)
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w
+            canvas.height = h
+            canvas.style.width = size.x + "px"
+            canvas.style.height = size.y + "px"
+          }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          ctx.clearRect(0, 0, size.x, size.y)
+
+          const z = map.getZoom()
+          const world = TILE * Math.pow(2, z)
+          // Начало координат холста: пиксельный origin карты плюс текущее смещение панели —
+          // иначе нарисованное отстаёт от тайлов, когда панель переехала, а origin не обновился.
+          const po = map.getPixelOrigin()
+          const tl = map.containerPointToLayerPoint([0, 0])
+          L.DomUtil.setPosition(canvas, tl)
+          const ox = po.x + tl.x,
+            oy = po.y + tl.y
+          // На зуме z рисуем клетки уровня z+6 (не мельче 4 px), ближе — сами базовые ячейки.
+          const level = Math.min(20, Math.floor(z) + 6)
+          const step = TILE * Math.pow(2, z - level)
+          const set =
+            xs && (layers.cells || layers.fog) ? aggregate(level) : null
+
+          /* Заполненность земель: цвет по доле расчищенных ячеек земли (тайл зума 14). */
+          if (layers.sectors && sectorFill.size) {
+            const sstep = TILE * Math.pow(2, z - 14)
+            // Число процентов внутри квадрата — когда квадрат ещё вмещает текст.
+            const label = sstep >= 36
+            if (label) {
+              ctx.font =
+                "600 " + Math.max(11, Math.min(22, sstep / 6)) + "px sans-serif"
+              ctx.textAlign = "center"
+              ctx.textBaseline = "middle"
+            }
+            sectorFill.forEach((n, k) => {
+              const p = (n * 100) / 4096
+              const tx = Math.floor(k / 16384),
+                ty = k - tx * 16384
+              let px = tx * sstep - ox
+              if (px + sstep <= 0) px += world
+              else if (px >= size.x) px -= world
+              if (px + sstep <= 0 || px >= size.x) return
+              const py = ty * sstep - oy
+              if (py + sstep <= 0 || py >= size.y) return
+              ctx.fillStyle =
+                p >= 99
+                  ? "rgba(47,101,150,0.32)"
+                  : p > 40
+                    ? "rgba(85,129,60,0.30)"
+                    : p > 25
+                      ? "rgba(174,122,28,0.30)"
+                      : "rgba(158,58,85,0.30)"
+              ctx.fillRect(px, py, sstep, sstep)
+              if (label) {
+                // Светлый ореол, чтобы цифры читались поверх тайлов OSM.
+                ctx.lineWidth = 3
+                ctx.strokeStyle = "rgba(251,244,226,0.75)"
+                const t = Math.round(p) + "%",
+                  cx = px + sstep / 2,
+                  cy = py + sstep / 2
+                ctx.strokeText(t, cx, cy)
+                ctx.fillStyle = "rgba(43,29,16,0.85)"
+                ctx.fillText(t, cx, cy)
+              }
+            })
+          }
+
+          /* Расчищенные ячейки — светлой охрой; в режиме тумана — прорези в пелене. */
+          if (set) {
+            const M = 1 << level
+            const each = (fn) =>
+              set.forEach((k) => {
+                const tx = Math.floor(k / M),
+                  ty = k - tx * M
+                let px = tx * step - ox
+                if (px + step <= 0) px += world
+                else if (px >= size.x) px -= world
+                if (px + step <= 0 || px >= size.x) return
+                const py = ty * step - oy
+                if (py + step <= 0 || py >= size.y) return
+                fn(px, py)
+              })
+            if (layers.fog) {
+              ctx.fillStyle = "rgba(235,221,189,0.8)"
+              ctx.fillRect(0, 0, size.x, size.y)
+              ctx.save()
+              ctx.globalCompositeOperation = "destination-out"
+              ctx.beginPath()
+              each((px, py) => ctx.rect(px, py, step, step))
+              ctx.fill()
+              ctx.restore()
+            } else {
+              ctx.beginPath()
+              const r = step >= 7 ? 1.1 : 0.45
+              each((px, py) =>
+                ctx.rect(px + r, py + r, step - 2 * r, step - 2 * r),
+              )
+              ctx.fillStyle = "rgba(237,207,143,0.72)"
+              ctx.fill()
+              if (step >= 10) {
+                ctx.strokeStyle = "rgba(174,122,28,0.5)"
+                ctx.lineWidth = 1
+                ctx.stroke()
+              }
+            }
+          }
+
+          /* Сетка, как туман в игре: тонкие линии по клеткам, жирнее — границы земель (зум 14). */
+          if (layers.grid) {
+            const lines = (st, style) => {
+              ctx.beginPath()
+              const gx = ((-ox % st) + st) % st
+              for (let x = gx; x <= size.x; x += st) {
+                ctx.moveTo(x, 0)
+                ctx.lineTo(x, size.y)
+              }
+              const gy = ((-oy % st) + st) % st
+              for (let y = gy; y <= size.y; y += st) {
+                ctx.moveTo(0, y)
+                ctx.lineTo(size.x, y)
+              }
+              ctx.strokeStyle = style
+              ctx.lineWidth = 1
+              ctx.stroke()
+            }
+            lines(step, "rgba(43,29,16,0.13)")
+            const sec = TILE * Math.pow(2, z - 14)
+            if (sec >= 44) lines(sec, "rgba(43,29,16,0.24)")
+          }
+
+          /* Сундуки: точки, крупнее и ярче с редкостью; показываем с зума 13. */
+          if (layers.finds && data && z >= 13) {
+            ctx.lineWidth = 1
+            ctx.strokeStyle = "rgba(43,29,16,0.55)"
+            for (const f of data.finds || []) {
+              const px = mx(f.lon) * world - ox
+              if (px < -8 || px > size.x + 8) continue
+              const py = my(f.lat) * world - oy
+              if (py < -8 || py > size.y + 8) continue
+              const rr = 2.5 + (f.rarity | 0) * 1.1
+              ctx.beginPath()
+              ctx.arc(px, py, rr, 0, 6.28318)
+              ctx.fillStyle = RARITY_COLORS[f.rarity | 0] || RARITY_COLORS[0]
+              ctx.fill()
+              ctx.stroke()
+            }
+          }
+        }
+
+        /* ---- Чтение файла. ---- */
+        function loadFile(file) {
+          const reader = new FileReader()
+          reader.onload = () => {
+            let o
+            try {
+              o = JSON.parse(reader.result)
+            } catch (err) {
+              return fail("Не удалось разобрать JSON: " + err.message)
+            }
+            if (!o || typeof o !== "object" || o.app !== "fogwalk")
+              return fail(
+                'Это не сохранение Fogwalk: поле app не равно "fogwalk".',
+              )
+            setData(o, file.name)
+          }
+          reader.onerror = () => fail("Не удалось прочитать файл.")
+          reader.readAsText(file)
+        }
+
+        function fail(msg) {
+          const el = $("#error")
+          el.hidden = false
+          el.innerHTML = "<h2>Не загружено</h2><p>" + esc(msg) + "</p>"
+        }
+
+        /* ---- Разбор и показ. ---- */
+        function setData(o, name) {
+          data = o
+          agg.clear()
+          sectorFill.clear()
+
+          const cells = o.cells || []
+          xs = new Int32Array(cells.length)
+          ys = new Int32Array(cells.length)
+          let minX = Infinity,
+            maxX = -Infinity,
+            minY = Infinity,
+            maxY = -Infinity
+          const perY = new Map()
+          for (let i = 0; i < cells.length; i++) {
+            const x = cellX(cells[i]),
+              y = cellY(cells[i])
+            xs[i] = x
+            ys[i] = y
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+            perY.set(y, (perY.get(y) || 0) + 1)
+            // земля = тайл зума 14, то есть 64×64 базовых ячеек
+            const sk = (x >>> 6) * 16384 + (y >>> 6)
+            sectorFill.set(sk, (sectorFill.get(sk) || 0) + 1)
+          }
+          let areaM2 = 0
+          for (const [y, n] of perY) {
+            const m =
+              (EQUATOR_M * Math.cos((latOf((y + 0.5) / N) * Math.PI) / 180)) / N
+            areaM2 += n * m * m
+          }
+
+          const days = o.days || []
+          let dCells = 0,
+            dMeters = 0,
+            dSteps = 0,
+            dBeacon = 0,
+            firstDay = null,
+            lastDay = null
+          for (const d of days) {
+            dCells += d.cells || 0
+            dMeters += d.meters || 0
+            dSteps += d.steps || 0
+            if (d.beacon) dBeacon++
+            if (firstDay === null || d.day < firstDay) firstDay = d.day
+            if (lastDay === null || d.day > lastDay) lastDay = d.day
+          }
+
+          const finds = o.finds || []
+          const byRarity = [0, 0, 0, 0]
+          let dup = 0,
+            fCoins = 0,
+            fXp = 0
+          const relicCopies = new Map()
+          for (const f of finds) {
+            const rr = f.rarity | 0
+            if (byRarity[rr] !== undefined) byRarity[rr]++
+            if (f.duplicate) dup++
+            fCoins += f.coins || 0
+            fXp += f.xp || 0
+            if (f.relic)
+              relicCopies.set(f.relic, (relicCopies.get(f.relic) || 0) + 1)
+          }
+          const stars = [0, 0, 0, 0, 0, 0]
+          for (const c of relicCopies.values()) stars[starOf(c)]++
+
+          const ledger = o.ledger || []
+          // Журнал смешивает награды и траты (отрицательные coins): покупки, крафт,
+          // взносы клятв. И то и другое раскладываем по источникам из ref.
+          const cat = {}
+          for (const [k] of CAT_LABELS) cat[k] = [0, 0]
+          // Монументы и перенос монументов — своё, снаряжение (gear) — своё,
+          // остальные покупки (стили, спутники, усиления, экспедиции…) — прочее.
+          const spend = { oath: 0, craft: 0, mon: 0, gear: 0, other: 0 }
+          for (const e of ledger) {
+            const c = e.coins || 0
+            if (c < 0) {
+              const ref = e.ref || ""
+              if (ref.startsWith("buy:monument:") || ref.startsWith("buy:monmove:")) spend.mon -= c
+              else if (ref.startsWith("buy:gear:")) spend.gear -= c
+              else if (ref.startsWith("buy:")) spend.other -= c
+              else if (ref.startsWith("craft:")) spend.craft -= c
+              else spend.oath -= c // взносы клятв (oathstake:)
+              continue
+            }
+            const b = cat[catOf(e.ref || "")]
+            b[0] += c
+            b[1] += e.xp || 0
+          }
+
+          const walks = o.walks || []
+          for (const w of walks) {
+            const r = w.route || []
+            if (r.length >= 4) {
+              let n = -90,
+                s = 90,
+                e = 180,
+                wst = -180
+              for (let i = 0; i < r.length; i += 2) {
+                if (r[i] > n) n = r[i]
+                if (r[i] < s) s = r[i]
+                if (r[i + 1] > e) e = r[i + 1]
+                if (r[i + 1] < wst) wst = r[i + 1]
+              }
+              w._b = [s, wst, n, e]
+            }
+          }
+
+          const hasCells = cells.length > 0
+          render({
+            name,
+            hasCells,
+            count: cells.length,
+            areaM2,
+            minX,
+            maxX,
+            minY,
+            maxY,
+            days: {
+              n: days.length,
+              dCells,
+              dMeters,
+              dSteps,
+              dBeacon,
+              firstDay,
+              lastDay,
+            },
+            finds: {
+              n: finds.length,
+              byRarity,
+              dup,
+              fCoins,
+              fXp,
+              relics: relicCopies.size,
+              stars,
+            },
+            ledger: { spend, cat },
+          })
+
+          /* Куда смотреть: рамка по ячейкам, иначе по маршрутам и сундукам. */
+          if (hasCells) {
+            map.fitBounds(
+              L.latLngBounds(
+                [latOf((maxY + 1) / N), lonOf(minX / N)],
+                [latOf(minY / N), lonOf((maxX + 1) / N)],
+              ),
+              { padding: [50, 50] },
+            )
+          } else {
+            let b = null
+            for (const w of walks)
+              if (w._b) {
+                b = b
+                  ? b.extend([
+                      [w._b[0], w._b[1]],
+                      [w._b[2], w._b[3]],
+                    ])
+                  : L.latLngBounds([
+                      [w._b[0], w._b[1]],
+                      [w._b[2], w._b[3]],
+                    ])
+              }
+            for (const f of finds)
+              b = b
+                ? b.extend([f.lat, f.lon])
+                : L.latLngBounds([f.lat, f.lon], [f.lat, f.lon])
+            if (b) map.fitBounds(b, { padding: [50, 50], maxZoom: 16 })
+          }
+          schedule()
+        }
+
+        /* ---- Панель. ---- */
+        const nf0 = new Intl.NumberFormat("ru-RU")
+        const nf1 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 })
+        const fmtKm = (m) => nf1.format(m / 1000) + " км"
+        const fmtDay = (d) =>
+          new Date(d * 86400000).toLocaleDateString("ru-RU", {
+            timeZone: "UTC",
+            day: "numeric",
+            month: "short",
+            year: "2-digit",
+          })
+        const esc = (s) =>
+          String(s).replace(
+            /[&<>"']/g,
+            (c) =>
+              ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#39;",
+              })[c],
+          )
+
+        function render(a) {
+          $("#error").hidden = true
+          $("#btn-label").textContent = "Загрузить другой файл…"
+          const s = $("#stats")
+          s.hidden = false
+          const parts = []
+
+          const fm = /fogwalk-(\d{4}-\d{2}-\d{2})/.exec(a.name)
+          const when = fm
+            ? new Date(fm[1] + "T00:00:00Z").toLocaleDateString("ru-RU", {
+                timeZone: "UTC",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })
+            : null
+
+          parts.push(`<section class="card"><h2>Сохранение</h2>
+    <div class="kv"><span>Файл</span><b>${esc(a.name)}</b></div>
+    <div class="kv"><span>Создано</span><b>${when ? when : "дата в имени не найдена"}</b></div>
+  </section>`)
+
+          if (a.hasCells) {
+            const km2 = a.areaM2 / 1e6
+            const share =
+              km2 > 0 ? Math.max(1, Math.round(EARTH_KM2 / km2)) : null
+            const cellM =
+              (EQUATOR_M *
+                Math.cos(
+                  (latOf((a.minY + a.maxY + 1) / 2 / N) * Math.PI) / 180,
+                )) /
+              N
+            parts.push(`<section class="card"><h2>Мир</h2>
+      <div class="kv"><span>Расчищено ячеек</span><b>${nf0.format(a.count)}</b></div>
+      <div class="kv"><span>Площадь</span><b>${km2 >= 100 ? nf0.format(Math.round(km2)) : nf1.format(km2)} км²</b></div>
+      ${share ? `<div class="kv"><span>Доля мира</span><b>1 : ${nf0.format(share)}</b></div>` : ""}
+      <div class="kv"><span>Ячейка</span><b>≈ ${Math.round(cellM)} м</b></div>
+    </section>`)
+          }
+
+          if (a.days.n) {
+            parts.push(`<section class="card"><h2>Дни</h2>
+      <div class="kv"><span>Дней</span><b>${nf0.format(a.days.n)}${a.days.firstDay !== null ? ` (${fmtDay(a.days.firstDay)} — ${fmtDay(a.days.lastDay)})` : ""}</b></div>
+      <div class="kv"><span>Пройдено</span><b>${fmtKm(a.days.dMeters)}</b></div>
+      <div class="kv"><span>Ячеек за дни</span><b>${nf0.format(a.days.dCells)}</b></div>
+      ${a.days.dSteps ? `<div class="kv"><span>Шагов</span><b>${nf0.format(a.days.dSteps)}</b></div>` : ""}
+      ${a.days.dBeacon ? `<div class="kv"><span>Дней с маяком</span><b>${nf0.format(a.days.dBeacon)}</b></div>` : ""}
+    </section>`)
+          }
+
+          if (a.finds.n) {
+            const chips = a.finds.byRarity
+              .map((n, i) =>
+                n
+                  ? `<span class="chip"><i class="dot" style="background:${RARITY_COLORS[i]}"></i>${nf0.format(n)} ${RARITY_NAMES[i]}</span>`
+                  : "",
+              )
+              .join("")
+            const starChips = a.finds.stars
+              .map((n, i) =>
+                i > 0 && n
+                  ? `<span class="chip">${"★".repeat(i)} ${nf0.format(n)}</span>`
+                  : "",
+              )
+              .filter(Boolean)
+              .join("")
+            parts.push(`<section class="card"><h2>Сундуки</h2>
+      <div class="kv"><span>Открыто</span><b>${nf0.format(a.finds.n)}</b></div>
+      <div class="chips">${chips}</div>
+      ${a.finds.relics ? `<div class="kv"><span>Видов реликвий</span><b>${nf0.format(a.finds.relics)}</b></div>` : ""}
+      ${starChips ? `<div class="chips">${starChips}</div>` : ""}
+      <label class="toggle"><input type="checkbox" id="ly-finds" ${layers.finds ? "checked" : ""} /> показать на карте <span class="mini">(с зума 13)</span></label>
+    </section>`)
+          }
+
+          const lg = a.ledger
+          const lSpend =
+            lg.spend.oath + lg.spend.craft + lg.spend.mon + lg.spend.gear + lg.spend.other
+          let lGold = 0,
+            lXpT = 0
+          for (const [k] of CAT_LABELS) {
+            lGold += lg.cat[k][0]
+            lXpT += lg.cat[k][1]
+          }
+          const fmtS = (v) => (v < 0 ? "−" + nf0.format(-v) : nf0.format(v))
+          const sub = (label, v) =>
+            v
+              ? `<div class="kv sub"><span>${label}</span><b>${fmtS(v)}</b></div>`
+              : ""
+          const sub2 = (label, v) =>
+            v
+              ? `<div class="kv sub2"><span>${label}</span><b>${fmtS(v)}</b></div>`
+              : ""
+          const catRows = (i) =>
+            CAT_LABELS.map(([k, label]) =>
+              lg.cat[k][i] ? sub2(label, lg.cat[k][i]) : "",
+            ).join("")
+          const spendRows = [
+            ["клятвы", lg.spend.oath],
+            ["крафт", lg.spend.craft],
+            ["монументы", lg.spend.mon],
+            ["снаряжение", lg.spend.gear],
+            ["прочее", lg.spend.other],
+          ]
+            .map(([label, v]) => sub2(label, -v))
+            .join("")
+          parts.push(`<section class="card"><h2>Казна</h2>
+      <div class="kv"><span>Золото</span><b>${nf0.format(a.finds.fCoins + lGold - lSpend)}</b></div>
+      ${sub("из сундуков", a.finds.fCoins)}
+      ${lGold ? sub("награды по журналу", lGold) : ""}
+      ${catRows(0)}
+      ${sub("потрачено", -lSpend)}
+      ${spendRows}
+      <div class="kv"><span>Опыт</span><b>${nf0.format(lXpT + a.finds.fXp)}</b></div>
+      ${sub("из сундуков", a.finds.fXp)}
+      ${lXpT ? sub("награды по журналу", lXpT) : ""}
+      ${catRows(1)}
+    </section>`)
+
+          if (data.kit) {
+            const k = data.kit
+            const rows = []
+            rows.push([
+              "Туман",
+              esc(k.fog || "—") +
+                (k.fogDensity != null
+                  ? ` · ${Math.round(k.fogDensity * 100)} % плотности`
+                  : ""),
+            ])
+            if (k.companion) rows.push(["Спутник", esc(k.companion)])
+            if (Array.isArray(k.owned))
+              rows.push(["Куплено", `${nf0.format(k.owned.length)} предметов`])
+            const gear = Object.entries(k.gear || {})
+            if (gear.length)
+              rows.push([
+                "Снаряжение",
+                gear.map(([id, l]) => `${esc(id)} — ур. ${l}`).join(", "),
+              ])
+            const bond = Object.entries(k.bond || {})
+            if (bond.length)
+              rows.push([
+                "Дружба",
+                bond.map(([id, m]) => `${esc(id)}: ${fmtKm(m)}`).join(", "),
+              ])
+            if (k.shields) rows.push(["Щиты", nf0.format(k.shields)])
+            if (Array.isArray(k.shielded) && k.shielded.length)
+              rows.push(["Дней под щитом", nf0.format(k.shielded.length)])
+            if (k.altars)
+              rows.push(["Алтари", `${nf0.format(k.altars)} в сумке`])
+            if (Array.isArray(k.ring) && k.ring.length >= 2)
+              rows.push(["Кольцо", `${nf0.format(k.ring.length / 2)} точек`])
+            if (Array.isArray(k.sites) && k.sites.length)
+              rows.push(["Монументы", nf0.format(k.sites.length)])
+            const looks = Object.entries(k.looks || {})
+            if (looks.length)
+              rows.push([
+                "Облик",
+                looks.map(([c, v]) => `${esc(c)}: ${esc(v)}`).join(", "),
+              ])
+            const bag = Object.entries(k.bag || {})
+            if (bag.length)
+              rows.push([
+                "Сумка мастерской",
+                bag.map(([id, n]) => `${esc(id)} × ${n}`).join(", "),
+              ])
+            if (k.luck) rows.push(["Удача", nf0.format(k.luck)])
+            parts.push(`<section class="card"><h2>Снаряжение</h2>
+      ${rows.map((r) => `<div class="kv"><span>${r[0]}</span><b>${r[1]}</b></div>`).join("")}
+    </section>`)
+          }
+
+          s.innerHTML = parts.join("")
+
+          // Переключатель сундуков живёт в карточке «Сундуки» — привяжем после отрисовки.
+          const lyFinds = $("#ly-finds")
+          if (lyFinds)
+            lyFinds.addEventListener("change", (ev) => {
+              layers.finds = ev.target.checked
+              schedule()
+            })
+        }
+
+        /* ---- Управление. ---- */
+        $("#file").addEventListener("change", (ev) => {
+          const f = ev.target.files && ev.target.files[0]
+          if (f) loadFile(f)
+          ev.target.value = ""
+        })
+
+        $("#ly-grid").addEventListener("change", (ev) => {
+          layers.grid = ev.target.checked
+          schedule()
+        })
+        // Заливка карты — одна из трёх: расчищенное, туман или заполненность земель;
+        // подсказки цветов — только у заполненности.
+        document.querySelectorAll('input[name="fill"]').forEach((r) => {
+          r.addEventListener("change", (ev) => {
+            if (!ev.target.checked) return
+            layers.cells = ev.target.value === "cells"
+            layers.fog = ev.target.value === "fog"
+            layers.sectors = ev.target.value === "sectors"
+            $("#fill-legend").hidden = !layers.sectors
+            schedule()
+          })
+        })
+
+        window.addEventListener("dragover", (ev) => {
+          ev.preventDefault()
+          document.body.classList.add("drag")
+        })
+        window.addEventListener("dragleave", (ev) => {
+          if (!ev.relatedTarget) document.body.classList.remove("drag")
+        })
+        window.addEventListener("drop", (ev) => {
+          ev.preventDefault()
+          document.body.classList.remove("drag")
+          const f = ev.dataTransfer.files && ev.dataTransfer.files[0]
+          if (f) loadFile(f)
+        })
+
+        draw()
+      })()
+    </script>
+  </body>
+</html>

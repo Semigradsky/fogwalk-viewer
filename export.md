@@ -2,7 +2,7 @@
 
 Settings → *Save* (`ui/settings/SettingsScreen.kt`) writes the whole explored world as one JSON file named `fogwalk-<today>.json` (the system's *create document* sheet, MIME `application/json`, truncated write). Settings → *Load* picks a file and merges it back — nothing is lost on either side. The JSON itself comes from `Backup.export` in `app/src/main/java/app/fogwalk/data/Backup.kt` and is one line, no indentation.
 
-`version` is `1` and has never changed. The dates below are release notes: 1.0 backups carry no `walks`, backups before 1.9 no `kit` — both are read with `opt` on import.
+`version` is `1` and has never changed. The dates below are release notes: 1.0 backups carry no `walks`, backups before 1.9 no `kit`, before 1.18 no `marks` — all are read with `opt` on import.
 
 ## Top level
 
@@ -35,7 +35,7 @@ Settings → *Save* (`ui/settings/SettingsScreen.kt`) writes the whole explored 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `key` | string | The cache key (`domain/Caches`); each cache opens once — the primary key |
+| `key` | string | The find's primary key: a cache key (`domain/Caches`, each cache opens once), an oath's payout `o:$week`, or the legendary relic of a great round-level gift `lv:$level` (1.18) |
 | `at` | long | Epoch millis |
 | `rarity` | int | Cache rarity |
 | `relic` | string | Relic id; empty when the chest held only sparks |
@@ -47,7 +47,7 @@ Settings → *Save* (`ui/settings/SettingsScreen.kt`) writes the whole explored 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `ref` | string | Unique reward reference — quests, beacons, sector milestones, level rewards, purchases; each reward is granted once (the primary key) |
+| `ref` | string | Unique reward reference — quests, beacons, sector milestones, level rewards, their round-level gifts and the deeds (the last two since 1.18), purchases; each reward is granted once (the primary key). A few refs are pure notes with no gold or XP: `keyed:$cache` marks a chest already doubled by a golden key (1.18) |
 | `at` | long | Epoch millis |
 | `coins`, `xp` | int | What it paid. `coins` can be **negative** — spending, not a reward: oath stakes (`oathstake:`), workshop crafts (`craft:`), shop purchases (`buy:`). `xp` is never negative |
 
@@ -83,6 +83,7 @@ The gold and XP balances are nowhere in the file: gold is the **net** sum of `le
 | `looks` | object string→string | Kind prefix (trail, stone, frame, burst) → look id worn |
 | `bag` | object string→int | Workshop recipe id → crafted items not used yet |
 | `luck` | int | Golden keys turned: the next chests give twice as much |
+| `marks` | array of string | The walker's own pins on the map: `id\|lat\|lon\|color\|words`, one per mark (id = the moment it was set, color 0–4, up to 80 characters of words, at most 200 marks) |
 
 ## How import merges
 
@@ -99,6 +100,7 @@ The kit merges never-less on either side (`mergeKit`):
 - `owned` and `shielded` — union.
 - `gear`, `bag`, `bond` — per-key `max`.
 - `shields`, `altars`, `luck` — `max`.
+- `marks` — union by id; on a clash the local one stands.
 - `ring` — taken only when the local ring is empty.
 - `sites` — imported plus local; on the same sector the local one stands.
 - `looks` — only for kinds with nothing chosen here yet, and only looks that end up owned.
@@ -106,4 +108,4 @@ The kit merges never-less on either side (`mergeKit`):
 
 ## What is not exported
 
-The other half of the settings — preferences and ephemeral state: theme, language, units, name, onboarding and story flags, reminder and notification settings, haptics, step counting and Health Connect, last map position, the background-walk flag, badges and level seen, the oath, treasure map, race, rumour, compass, expedition, shrines of the day and past shrines, lantern and radar charms, pinned walks, dismissed chests, the folded panel. A restored file brings back the world and the kit, not the preferences.
+The other half of the settings — preferences and ephemeral state: theme, language, units, name, onboarding and story flags, reminder and notification settings, haptics, step counting and Health Connect, last map position, the background-walk flag, badges and level seen, the oath, treasure map, race, rumour, compass, expedition, shrines of the day and past shrines, lantern and radar charms, pinned walks, dismissed chests, the folded panel, the screen kept on during a walk. A restored file brings back the world and the kit, not the preferences.

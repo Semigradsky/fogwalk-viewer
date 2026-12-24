@@ -388,6 +388,7 @@
         <h2>Слои</h2>
         <div class="layers">
           <label><input type="checkbox" id="ly-grid" checked /> сетка</label>
+          <label><input type="checkbox" id="ly-marks" checked /> метки</label>
           <label
             ><input type="radio" name="fill" value="cells" />
             расчищенное</label
@@ -450,6 +451,8 @@
 
         const RARITY_COLORS = ["#8a7350", "#2F6596", "#6E3F9E", "#B4441E"]
         const RARITY_NAMES = ["обычных", "редких", "эпических", "легендарных"]
+        // Цвета меток ходока — как в игре (WorldOverlay.MARKS), по индексу color.
+        const MARK_COLORS = ["#C8402E", "#E0A030", "#3E8E5A", "#3F7FBF", "#8658B0"]
         const starOf = (c) =>
           c >= 32 ? 5 : c >= 16 ? 4 : c >= 8 ? 3 : c >= 4 ? 2 : c >= 2 ? 1 : 0
         /* Источники наград в журнале — по префиксам ref; порядок задаёт порядок строк. */
@@ -461,8 +464,9 @@
           ["st", "полные сеты реликвий и их звёзды"],
           ["r", "прочее"],
         ]
+        // Подарки круглых уровней (lvlg:) — с версии 1.18; lvlg не задевает lvl:.
         const catOf = (ref) =>
-          ref.startsWith("lvl:")
+          ref.startsWith("lvl:") || ref.startsWith("lvlg:")
             ? "lv"
             : ref.startsWith("q:") || ref.startsWith("w:")
               ? "q"
@@ -508,8 +512,10 @@
           cells: false,
           sectors: true,
           finds: false,
+          marks: true,
         }
         let data = null // разобранный бэкап
+        let marks = [] // метки ходока из kit.marks, разобранные
         let xs = null,
           ys = null // координаты базовых ячеек (тайлы зума 20)
         const agg = new Map() // уровень → Set агрегированных тайлов
@@ -579,6 +585,13 @@
               ctx.textAlign = "center"
               ctx.textBaseline = "middle"
             }
+            // Как в игре: округление вверх (99,4% читается как 100),
+            // но не поверх ещё не достигнутой вехи — 24,7% читается как 24.
+            const percentUp = (p) => {
+              const up = Math.ceil(p - 1e-9)
+              const mark = [5, 15, 25, 40].find((m) => p < m)
+              return mark === undefined ? up : Math.min(up, mark - 1)
+            }
             sectorFill.forEach((n, k) => {
               const p = (n * 100) / 4096
               const tx = Math.floor(k / 16384),
@@ -602,7 +615,7 @@
                 // Светлый ореол, чтобы цифры читались поверх тайлов OSM.
                 ctx.lineWidth = 3
                 ctx.strokeStyle = "rgba(251,244,226,0.75)"
-                const t = Math.round(p) + "%",
+                const t = percentUp(p) + "%",
                   cx = px + sstep / 2,
                   cy = py + sstep / 2
                 ctx.strokeText(t, cx, cy)
@@ -675,11 +688,14 @@
             if (sec >= 44) lines(sec, "rgba(43,29,16,0.24)")
           }
 
-          /* Сундуки: точки, крупнее и ярче с редкостью; показываем с зума 13. */
+          /* Сундуки: точки, крупнее и ярче с редкостью; показываем с зума 13.
+             Только настоящие сундуки (ключ c:) — как их считает и сама игра:
+             клады карт (t:), клятвы (o:), экспедиции (x:) и прочие даровые находки не рисуем. */
           if (layers.finds && data && z >= 13) {
             ctx.lineWidth = 1
             ctx.strokeStyle = "rgba(43,29,16,0.55)"
             for (const f of data.finds || []) {
+              if (!String(f.key || "").startsWith("c:")) continue
               const px = mx(f.lon) * world - ox
               if (px < -8 || px > size.x + 8) continue
               const py = my(f.lat) * world - oy
@@ -690,6 +706,57 @@
               ctx.fillStyle = RARITY_COLORS[f.rarity | 0] || RARITY_COLORS[0]
               ctx.fill()
               ctx.stroke()
+            }
+          }
+
+          /* Метки ходока (kit.marks): булавка ножкой в точку; слова — когда карта близко. */
+          if (layers.marks && marks.length) {
+            ctx.lineWidth = 1.5
+            ctx.strokeStyle = "#4A3420"
+            for (const mk of marks) {
+              const px = mx(mk.lon) * world - ox
+              if (px < -40 || px > size.x + 40) continue
+              const py = my(mk.lat) * world - oy
+              if (py < -40 || py > size.y + 40) continue
+              const head = py - 16
+              ctx.beginPath()
+              ctx.moveTo(px, py - 10)
+              ctx.lineTo(px, head)
+              ctx.stroke()
+              ctx.beginPath()
+              ctx.arc(px, head, 6.5, 0, 6.28318)
+              ctx.fillStyle =
+                MARK_COLORS[(((mk.color | 0) % 5) + 5) % 5] || MARK_COLORS[0]
+              ctx.fill()
+              ctx.stroke()
+              ctx.beginPath()
+              ctx.arc(px, head, 2.4, 0, 6.28318)
+              ctx.fillStyle = "#FFF6E0"
+              ctx.fill()
+              if (mk.words) {
+                // Как в игре: слова показываются, когда километр на экране уже велик.
+                const pxKm =
+                  (1000 * world) /
+                  (EQUATOR_M * Math.cos((mk.lat * Math.PI) / 180))
+                if (pxKm >= 90) {
+                  const label =
+                    mk.words.length > 22
+                      ? mk.words.slice(0, 21).trimEnd() + "…"
+                      : mk.words
+                  ctx.font = "11px sans-serif"
+                  const bw = ctx.measureText(label).width + 12
+                  ctx.fillStyle = "rgba(255,246,224,0.92)"
+                  ctx.beginPath()
+                  if (ctx.roundRect)
+                    ctx.roundRect(px - bw / 2, py + 4, bw, 16, 8)
+                  else ctx.rect(px - bw / 2, py + 4, bw, 16)
+                  ctx.fill()
+                  ctx.fillStyle = "#4A3420"
+                  ctx.textAlign = "center"
+                  ctx.textBaseline = "middle"
+                  ctx.fillText(label, px, py + 12)
+                }
+              }
             }
           }
         }
@@ -725,6 +792,20 @@
           data = o
           agg.clear()
           sectorFill.clear()
+          // Метки ходока: «id|lat|lon|color|words» — id это момент постановки.
+          marks = ((o.kit && o.kit.marks) || [])
+            .map((s) => {
+              const p = String(s).split("|", 5)
+              return {
+                id: +p[0] || 0,
+                lat: +p[1],
+                lon: +p[2],
+                color: p[3] | 0,
+                words: p[4] || "",
+              }
+            })
+            .filter((mk) => isFinite(mk.lat) && isFinite(mk.lon))
+            .sort((a, b) => a.id - b.id)
 
           const cells = o.cells || []
           xs = new Int32Array(cells.length)
@@ -773,19 +854,38 @@
 
           const finds = o.finds || []
           const byRarity = [0, 0, 0, 0]
-          let dup = 0,
-            fCoins = 0,
-            fXp = 0
+          let n = 0,
+            dup = 0
           const relicCopies = new Map()
+          // Сундук — это ключ c:; в finds попадают и не сундуки: возвраты клятв (o:),
+          // клады карт сокровищ (t:) и даровые находки (экспедиции x:, подарки уровней
+          // lv:, ny:relic, подарки дороги st:/rf:). Золото и опыт раскладываем по ним.
+          const fs = { c: [0, 0], t: [0, 0], o: [0, 0], x: [0, 0] }
+          const fCat = (key) => {
+            const k = String(key || "")
+            return k.startsWith("c:")
+              ? "c"
+              : k.startsWith("t:")
+                ? "t"
+                : k.startsWith("o:")
+                  ? "o"
+                  : "x"
+          }
           for (const f of finds) {
-            const rr = f.rarity | 0
-            if (byRarity[rr] !== undefined) byRarity[rr]++
-            if (f.duplicate) dup++
-            fCoins += f.coins || 0
-            fXp += f.xp || 0
+            if (String(f.key || "").startsWith("c:")) {
+              n++
+              const rr = f.rarity | 0
+              if (byRarity[rr] !== undefined) byRarity[rr]++
+              if (f.duplicate) dup++
+            }
+            const b = fs[fCat(f.key)]
+            b[0] += f.coins || 0
+            b[1] += f.xp || 0
             if (f.relic)
               relicCopies.set(f.relic, (relicCopies.get(f.relic) || 0) + 1)
           }
+          const fCoins = fs.c[0] + fs.t[0] + fs.o[0] + fs.x[0],
+            fXp = fs.c[1] + fs.t[1] + fs.o[1] + fs.x[1]
           const stars = [0, 0, 0, 0, 0, 0]
           for (const c of relicCopies.values()) stars[starOf(c)]++
 
@@ -795,14 +895,16 @@
           const cat = {}
           for (const [k] of CAT_LABELS) cat[k] = [0, 0]
           // Монументы и перенос монументов — своё, снаряжение (gear) — своё,
-          // остальные покупки (стили, спутники, усиления, экспедиции…) — прочее.
-          const spend = { oath: 0, craft: 0, mon: 0, gear: 0, other: 0 }
+          // купленное навсегда — косметика и спутники (стили, облики, pal),
+          // остальные покупки (усиления, карты, слухи, экспедиции…) — прочее.
+          const spend = { oath: 0, craft: 0, mon: 0, gear: 0, cosm: 0, other: 0 }
           for (const e of ledger) {
             const c = e.coins || 0
             if (c < 0) {
               const ref = e.ref || ""
               if (ref.startsWith("buy:monument:") || ref.startsWith("buy:monmove:")) spend.mon -= c
               else if (ref.startsWith("buy:gear:")) spend.gear -= c
+              else if (ref.startsWith("buy:style:") || ref.startsWith("buy:pal:") || ref.startsWith("buy:look:")) spend.cosm -= c
               else if (ref.startsWith("buy:")) spend.other -= c
               else if (ref.startsWith("craft:")) spend.craft -= c
               else spend.oath -= c // взносы клятв (oathstake:)
@@ -851,9 +953,10 @@
               lastDay,
             },
             finds: {
-              n: finds.length,
+              n,
               byRarity,
               dup,
+              fs,
               fCoins,
               fXp,
               relics: relicCopies.size,
@@ -995,7 +1098,7 @@
 
           const lg = a.ledger
           const lSpend =
-            lg.spend.oath + lg.spend.craft + lg.spend.mon + lg.spend.gear + lg.spend.other
+            lg.spend.oath + lg.spend.craft + lg.spend.mon + lg.spend.gear + lg.spend.cosm + lg.spend.other
           let lGold = 0,
             lXpT = 0
           for (const [k] of CAT_LABELS) {
@@ -1015,24 +1118,39 @@
             CAT_LABELS.map(([k, label]) =>
               lg.cat[k][i] ? sub2(label, lg.cat[k][i]) : "",
             ).join("")
+          // Разбор «из находок»: сундуки, клады карт, клятвы, остальное (экспедиции
+          // и дары). Порядок массива задаёт порядок строк.
+          const fnd = a.finds
+          const findRows = (i) =>
+            [
+              ["сундуки", fnd.fs.c[i]],
+              ["клады", fnd.fs.t[i]],
+              ["клятвы", fnd.fs.o[i]],
+              ["прочее", fnd.fs.x[i]],
+            ]
+              .map(([label, v]) => (v ? sub2(label, v) : ""))
+              .join("")
           const spendRows = [
             ["клятвы", lg.spend.oath],
             ["крафт", lg.spend.craft],
             ["монументы", lg.spend.mon],
             ["снаряжение", lg.spend.gear],
+            ["косметика и спутники", lg.spend.cosm],
             ["прочее", lg.spend.other],
           ]
             .map(([label, v]) => sub2(label, -v))
             .join("")
           parts.push(`<section class="card"><h2>Казна</h2>
       <div class="kv"><span>Золото</span><b>${nf0.format(a.finds.fCoins + lGold - lSpend)}</b></div>
-      ${sub("из сундуков", a.finds.fCoins)}
+      ${sub("из находок", a.finds.fCoins)}
+      ${findRows(0)}
       ${lGold ? sub("награды по журналу", lGold) : ""}
       ${catRows(0)}
       ${sub("потрачено", -lSpend)}
       ${spendRows}
       <div class="kv"><span>Опыт</span><b>${nf0.format(lXpT + a.finds.fXp)}</b></div>
-      ${sub("из сундуков", a.finds.fXp)}
+      ${sub("из находок", a.finds.fXp)}
+      ${findRows(1)}
       ${lXpT ? sub("награды по журналу", lXpT) : ""}
       ${catRows(1)}
     </section>`)
@@ -1109,6 +1227,10 @@
 
         $("#ly-grid").addEventListener("change", (ev) => {
           layers.grid = ev.target.checked
+          schedule()
+        })
+        $("#ly-marks").addEventListener("change", (ev) => {
+          layers.marks = ev.target.checked
           schedule()
         })
         // Заливка карты — одна из трёх: расчищенное, туман или заполненность земель;

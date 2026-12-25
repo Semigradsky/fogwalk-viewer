@@ -645,6 +645,84 @@
           return mark === undefined ? up : Math.min(up, mark - 1)
         }
 
+        /* ---- Названия купленного: id из сохранения → текст из игры
+           (res/values-ru/strings.xml, ContentRu.kt). Незнакомый id выводится
+           как есть — сохранение из будущей версии не должно терять данные. ---- */
+        const FOG_NAMES = {
+          parchment: "Старый пергамент",
+          snow: "Дыхание зимы",
+          midnight: "Звёздная ночь",
+          ember: "Пепел дракона",
+          aurora: "Эльфийские огни",
+          mist: "Серебряный туман",
+        }
+        const PAL_NAMES = {
+          hedgehog: "Ёжик",
+          cat: "Кот",
+          fox: "Лис",
+          owl: "Сова",
+          elder: "Странник",
+          granny: "Бабушка",
+          token: "Золотая фишка",
+        }
+        const GEAR_NAMES = {
+          cloak: "Туманный плащ",
+          senses: "Чутьё охотника",
+          satchel: "Котомка алхимика",
+          boots: "Сапоги-скороходы",
+          hook: "Крюк-кошка",
+          altars: "Печать хранителя алтарей",
+        }
+        // Название вида убранства и его значения; значения у видов пересекаются
+        // (золото, угли), поэтому хранятся по видам.
+        const LOOK_KIND_NAMES = {
+          trail: "След",
+          stone: "Камень",
+          frame: "Рамка",
+          burst: "Вспышка",
+        }
+        const LOOK_NAMES = {
+          trail: {
+            ink: "Чернила",
+            gold: "Золотая нить",
+            ember: "Угли",
+            frost: "Иней",
+            fireflies: "Светлячки",
+            paws: "Следы",
+            garland: "Гирлянда",
+          },
+          stone: {
+            stone: "Тёсаный камень",
+            marble: "Мрамор",
+            bronze: "Бронза",
+            jade: "Нефрит",
+            obsidian: "Обсидиан",
+            gold: "Золото",
+          },
+          frame: {
+            plain: "Простая",
+            silver: "Серебро",
+            emerald: "Изумруд",
+            ruby: "Рубин",
+            aurora: "Сияние севера",
+          },
+          burst: {
+            confetti: "Конфетти",
+            coins: "Золотой дождь",
+            petals: "Лепестки",
+            snow: "Снежок",
+            stars: "Звёзды",
+            embers: "Угли",
+            fireworks: "Фейерверк",
+          },
+        }
+        const BAG_NAMES = {
+          star: "Падающая звезда",
+          compass: "Компас искателя",
+          key: "Золотой ключ",
+        }
+        const kitName = (map, id) => map[id] || id
+
         /* ---- Карта. ---- */
         const map = L.map("map", {
           zoomAnimation: false,
@@ -827,19 +905,13 @@
                   const s = Math.min(sz / im.naturalWidth, sz / im.naturalHeight)
                   const dw = im.naturalWidth * s,
                     dh = im.naturalHeight * s
-                  ctx.save()
-                  if (raisedArms.has(a)) {
-                    ctx.globalAlpha = 0.55
-                    ctx.filter = "grayscale(1)"
-                  }
                   ctx.drawImage(
-                    im,
+                    raisedArms.has(a) ? grayArm(a) : im,
                     px + (sstep - dw) / 2,
                     py + (sstep - dh) / 2,
                     dw,
                     dh,
                   )
-                  ctx.restore()
                 }
               }
             }
@@ -1390,25 +1462,30 @@
             const rows = []
             rows.push([
               "Туман",
-              esc(k.fog || "—") +
+              esc(k.fog ? kitName(FOG_NAMES, k.fog) : "—") +
                 (k.fogDensity != null
                   ? ` · ${Math.round(k.fogDensity * 100)} % плотности`
                   : ""),
             ])
-            if (k.companion) rows.push(["Спутник", esc(k.companion)])
+            if (k.companion)
+              rows.push(["Спутник", esc(kitName(PAL_NAMES, k.companion))])
             if (Array.isArray(k.owned))
               rows.push(["Куплено", `${nf0.format(k.owned.length)} предметов`])
             const gear = Object.entries(k.gear || {})
             if (gear.length)
               rows.push([
                 "Снаряжение",
-                gear.map(([id, l]) => `${esc(id)} — ур. ${l}`).join(", "),
+                gear
+                  .map(([id, l]) => `${esc(kitName(GEAR_NAMES, id))} — ур. ${l}`)
+                  .join(", "),
               ])
             const bond = Object.entries(k.bond || {})
             if (bond.length)
               rows.push([
                 "Дружба",
-                bond.map(([id, m]) => `${esc(id)}: ${fmtKm(m)}`).join(", "),
+                bond
+                  .map(([id, m]) => `${esc(kitName(PAL_NAMES, id))}: ${fmtKm(m)}`)
+                  .join(", "),
               ])
             if (k.shields) rows.push(["Щиты", nf0.format(k.shields)])
             if (Array.isArray(k.shielded) && k.shielded.length)
@@ -1423,13 +1500,20 @@
             if (looks.length)
               rows.push([
                 "Облик",
-                looks.map(([c, v]) => `${esc(c)}: ${esc(v)}`).join(", "),
+                looks
+                  .map(
+                    ([c, v]) =>
+                      `${esc(kitName(LOOK_KIND_NAMES, c))}: ${esc(kitName(LOOK_NAMES[c] || {}, v))}`,
+                  )
+                  .join(", "),
               ])
             const bag = Object.entries(k.bag || {})
             if (bag.length)
               rows.push([
                 "Сумка мастерской",
-                bag.map(([id, n]) => `${esc(id)} × ${n}`).join(", "),
+                bag
+                  .map(([id, n]) => `${esc(kitName(BAG_NAMES, id))} × ${n}`)
+                  .join(", "),
               ])
             if (k.luck) rows.push(["Удача", nf0.format(k.luck)])
             parts.push(`<section class="card"><h2>Снаряжение</h2>
@@ -1561,6 +1645,27 @@
           im.src = src
           return im
         })
+
+        /* Серая полупрозрачная копия герба для найденных зарядов. ctx.filter
+           на каждый drawImage тормозит (фильтр гоняется per-pixel при каждой
+           перерисовке), поэтому он применяется один раз: копии готовятся лениво
+           (всего 24 герба) и дальше рисуются как обычные картинки, без save/restore. */
+        const armGray = []
+        const grayArm = (a) => {
+          let c = armGray[a]
+          if (!c) {
+            const im = armImgs[a]
+            c = document.createElement("canvas")
+            c.width = im.naturalWidth
+            c.height = im.naturalHeight
+            const g = c.getContext("2d")
+            g.globalAlpha = 0.55
+            g.filter = "grayscale(1)"
+            g.drawImage(im, 0, 0)
+            armGray[a] = c
+          }
+          return c
+        }
 
         draw()
       })()
